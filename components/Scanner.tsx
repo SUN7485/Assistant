@@ -14,11 +14,13 @@ declare global {
 export function Scanner() {
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
+  const run = useRef(0) // each opening of the camera; an older reading loop stops when it is no longer the current one
   const [state, setState] = useState<'idle' | 'starting' | 'looking' | 'sending' | 'done'>('idle')
   const [result, setResult] = useState<Scan | null>(null)
   const [hint, setHint] = useState('')
 
   const stop = () => {
+    run.current++
     stream.current?.getTracks().forEach((t) => t.stop())
     stream.current = null
   }
@@ -47,17 +49,17 @@ export function Scanner() {
     v.srcObject = stream.current
     await v.play().catch(() => {})
     setState('looking')
-    look(v)
+    look(v, run.current)
   }
 
   // Read frames until a code of ours turns up, then send it once.
-  async function look(v: HTMLVideoElement) {
+  async function look(v: HTMLVideoElement, id: number) {
     const native = window.BarcodeDetector ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null
     const jsQR = native ? null : (await import('jsqr')).default
     const canvas = document.createElement('canvas')
     const g = canvas.getContext('2d', { willReadFrequently: true })!
     let other = 0
-    while (stream.current) {
+    while (stream.current && run.current === id) {
       let text = ''
       if (v.readyState >= 2 && v.videoWidth) {
         try {
@@ -73,6 +75,7 @@ export function Scanner() {
           // a frame that could not be read; the next one will do
         }
       }
+      if (run.current !== id) return // cancelled while this frame was being read
       if (text.startsWith('A1.')) return send(text)
       if (text && ++other > 3) setHint('ده كود تاني. وجّه الكاميرا لكود الحضور اللي على شاشة المدرس.')
       await new Promise((r) => setTimeout(r, native ? 120 : 180))
