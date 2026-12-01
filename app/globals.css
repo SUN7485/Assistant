@@ -179,6 +179,40 @@ tr:last-child td { border-bottom: 0; }
 .shoot b { font-family: var(--f-display); font-size: 1.2rem; color: var(--accent); }
 .error { color: var(--pen); font-weight: 600; }
 
+/* attendance by QR: the teacher's screen. The code is black on white in either theme, as big as the screen allows */
+.qrscreen { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.qrscreen:fullscreen { background: var(--bg); padding: 24px; overflow: auto; align-content: center; }
+.qrcard { background: #fff; color: #16211d; border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.qrcard .muted { color: #5b6a64; }
+.qr { display: block; width: min(100%, 72vh); aspect-ratio: 1; }
+.qr.wait { background: #f2f5f3; border-radius: 8px; }
+.qrtimer { width: min(100%, 72vh); height: 6px; background: #e8efeb; border-radius: 999px; overflow: hidden; }
+.qrtimer span { display: block; height: 100%; margin-inline-start: auto; background: #1d5a4a; transition: width .25s linear; }
+.qrhow { font-size: 1.05rem; }
+.qrlist .list > li { padding: 8px 0; }
+.qrdone { align-items: center; text-align: center; padding-block: 40px; }
+.qrdone .mark.big { border-color: var(--ok); color: var(--ok); }
+.qrpanel { border-inline-start: 4px solid var(--accent); }
+.qrpanel form.row > div { flex: 1 1 260px; }
+
+/* attendance by QR: the student's camera */
+.scanner { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.scanner > .btn.big { width: 100%; }
+.camera { display: none; position: relative; width: 100%; max-width: 420px; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: #000; }
+.camera.on { display: block; }
+.camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.aim { position: absolute; inset: 18%; border: 3px solid var(--chalk); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .35); }
+.scanres { width: 100%; align-items: center; }
+.scanres.ok .mark.big { border-color: var(--ok); color: var(--ok); }
+
+/* downloads: grade sheets and solutions as files */
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dl { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line); }
+.dl > div:first-child { display: flex; flex-direction: column; min-width: 0; }
+.ready { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.ready .muted { overflow-wrap: anywhere; }
+.dlone { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
 /* reports */
 .report { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 0; font-family: var(--f-body); line-height: 1.9; }
 .walist { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
@@ -203,10 +237,12 @@ tr:last-child td { border-bottom: 0; }
   .roll > li { flex-direction: column; align-items: stretch; }
   .roll .seg { display: flex; }
   .roll .segb { flex: 1; text-align: center; }
+  .qrscreen { grid-template-columns: 1fr; }
+  .qr, .qrtimer { width: min(100%, 60vh); }
 }
 
 .loading { display: flex; flex-direction: column; gap: 14px; }
 .loading span { height: 84px; border-radius: 12px; background: var(--soft); animation: pulse 1.2s ease-in-out infinite alternate; }
 .loading span:first-child { height: 34px; width: 45%; }
 @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .loading span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .loading span { animation: none; } .qrtimer span { transition: none; } }

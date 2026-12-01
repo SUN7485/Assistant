@@ -63,6 +63,58 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"attendance_scans": {
+                  Row: {
+                    "device": string,"scanned_at": string,"session_id": string,"student_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "device": string,"scanned_at"?: string,"session_id": string,"student_id": string
+                  }
+                  Update: {
+                    "device"?: string,"scanned_at"?: string,"session_id"?: string,"student_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attendance_scans_session_id_fkey"
+      columns: ["session_id"]
+isOneToOne: false
+      referencedRelation: "attendance_sessions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attendance_scans_student_id_fkey"
+      columns: ["student_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"attendance_sessions": {
+                  Row: {
+                    "closed_at": string | null,"day": string,"group_id": string,"id": string,"late_after": number,"opened_at": string,"opened_by": string,"secret": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "closed_at"?: string | null,"day"?: string,"group_id": string,"id"?: string,"late_after"?: number,"opened_at"?: string,"opened_by"?: string,"secret"?: string
+                  }
+                  Update: {
+                    "closed_at"?: string | null,"day"?: string,"group_id"?: string,"id"?: string,"late_after"?: number,"opened_at"?: string,"opened_by"?: string,"secret"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attendance_sessions_group_id_fkey"
+      columns: ["group_id"]
+isOneToOne: false
+      referencedRelation: "groups"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attendance_sessions_opened_by_fkey"
+      columns: ["opened_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"enrollments": {
                   Row: {
                     "group_id": string,"joined_at": string,"student_id": string
@@ -339,8 +391,17 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "cairo_today":
+            "attendance_code_ok":
+{ Args: { "secret": string,"sid": string,"sig": string,"step": number }; Returns: boolean
+                           },
+"attendance_step_fresh":
+{ Args: { "step": number }; Returns: boolean
+                           },
+"cairo_today":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"close_attendance_session":
+{ Args: { "sid": string }; Returns: number
                            },
 "drop_orphan_login":
 { Args: { "mail": string }; Returns: boolean
@@ -357,8 +418,14 @@ isOneToOne: false
 "my_role":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"open_attendance_session":
+{ Args: { "g": string,"late"?: number }; Returns: string
+                           },
 "own_pages":
 { Args: { "assignment": string,"paths": (string)[] }; Returns: boolean
+                           },
+"scan_attendance":
+{ Args: { "code": string,"device": string }; Returns: Json
                            },
 "schema_version":
 { Args: Record<PropertyKey, never>; Returns: number

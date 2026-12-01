@@ -483,6 +483,136 @@ begin
   exception when insufficient_privilege then null; end;
 end $$;
 
+-- ---------- attendance by QR code ----------
+-- Teacher one opens group one's class; the codes are worked out below as the owner, since nobody else reads the secret.
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}';
+do $$
+declare sid uuid;
+begin
+  sid := open_attendance_session('00000000-0000-0000-0000-0000000000d1', 15);
+  assert open_attendance_session('00000000-0000-0000-0000-0000000000d1', 15) = sid, 'opening the class again made a second one';
+  assert (select count(*) from attendance_sessions) = 1, 'teacher does not see exactly their own class';
+  perform set_config('test.sid', sid::text, true);
+  begin
+    perform open_attendance_session('00000000-0000-0000-0000-0000000000d2', 15);
+    raise exception 'FAIL: teacher opened a class for another teacher''s group';
+  exception when insufficient_privilege then null; end;
+  begin
+    update attendance_sessions set secret = 'mine' where id = sid;
+    raise exception 'FAIL: a class''s secret was changed';
+  exception when raise_exception then if sqlerrm like 'FAIL:%' then raise; end if; end;
+end $$;
+
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000b2","role":"authenticated"}';
+do $$
+begin
+  assert (select count(*) from attendance_sessions) = 0, 'teacher reads another group''s class and its secret';
+  assert close_attendance_session(current_setting('test.sid')::uuid) = -1, 'teacher ended another teacher''s class';
+  begin
+    perform open_attendance_session('00000000-0000-0000-0000-0000000000d2', 15);
+    raise exception 'FAIL: teacher opened a class without the attendance permission';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+reset role;
+-- a class of group three opened half an hour ago, so scanning it now is late
+insert into attendance_sessions (id, group_id, late_after, opened_by, opened_at) values
+  ('00000000-0000-0000-0000-000000000d3a', '00000000-0000-0000-0000-0000000000d3', 15, '00000000-0000-0000-0000-0000000000b3', now() - interval '30 minutes');
+do $$
+declare
+  step bigint := floor(extract(epoch from now()) / 5);
+  code text;
+  s record;
+begin
+  for s in select id, secret, case group_id when '00000000-0000-0000-0000-0000000000d1' then 'test.code' else 'test.code3' end as k
+           from attendance_sessions where id in (current_setting('test.sid')::uuid, '00000000-0000-0000-0000-000000000d3a') loop
+    code := 'A1.' || s.id || '.' || step || '.' || left(encode(extensions.hmac(s.id || '.' || step, s.secret, 'sha256'), 'hex'), 20);
+    perform set_config(s.k, code, true);
+  end loop;
+  -- a photo of the screen from 25 seconds ago
+  perform set_config('test.old', 'A1.' || current_setting('test.sid') || '.' || (step - 5) || '.' ||
+    left(encode(extensions.hmac(current_setting('test.sid') || '.' || (step - 5), (select secret from attendance_sessions where id = current_setting('test.sid')::uuid), 'sha256'), 'hex'), 20), true);
+  perform set_config('test.forged', 'A1.' || current_setting('test.sid') || '.' || step || '.' || repeat('0', 20), true);
+end $$;
+set local role authenticated;
+
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}';
+do $$
+declare r jsonb;
+begin
+  assert (select count(*) from attendance_sessions) = 0, 'student reads a class and its secret';
+  assert scan_attendance(current_setting('test.forged'), 'phone-of-student-one')->>'result' = 'bad', 'a made-up code was taken';
+  assert scan_attendance(current_setting('test.old'), 'phone-of-student-one')->>'result' = 'expired', 'an old photo of the code was taken';
+  assert scan_attendance('A1.nonsense', 'phone-of-student-one')->>'result' = 'bad', 'a broken code was taken';
+  assert scan_attendance(current_setting('test.code3'), 'phone-of-student-one')->>'result' = 'not_in_group', 'student scanned into another group''s class';
+  r := scan_attendance(current_setting('test.code'), 'phone-of-student-one');
+  assert r->>'result' = 'ok' and r->>'status' = 'present', 'student could not scan their own class: ' || r::text;
+  assert (select status from attendance where student_id = auth.uid() and day = cairo_today()) = 'present', 'the scan wrote no attendance';
+  assert scan_attendance(current_setting('test.code'), 'phone-of-student-one')->>'result' = 'already', 'a second scan was not seen as one';
+  assert (select count(*) from attendance_scans) = 1, 'student does not read exactly their own scan';
+  begin
+    insert into attendance_scans (session_id, student_id, device) values (current_setting('test.sid')::uuid, auth.uid(), 'phone-of-student-one-b');
+    raise exception 'FAIL: student wrote a scan without the code';
+  exception when insufficient_privilege then null; end;
+  assert close_attendance_session(current_setting('test.sid')::uuid) = -1, 'student ended the class';
+end $$;
+
+-- student three borrows student one's phone: refused, and stays unrecorded
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}';
+do $$
+begin
+  assert scan_attendance(current_setting('test.code'), 'phone-of-student-one')->>'result' = 'device', 'one phone marked two students';
+  assert (select count(*) from attendance where day = cairo_today()) = 0, 'a refused scan wrote attendance';
+end $$;
+
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c4","role":"authenticated"}';
+do $$
+declare r jsonb;
+begin
+  r := scan_attendance(current_setting('test.code3'), 'phone-of-student-four');
+  assert r->>'result' = 'ok' and r->>'status' = 'late', 'scanning half an hour after opening was not late: ' || r::text;
+end $$;
+
+-- teacher one sees their class's scans, ends it, and whoever did not scan is absent
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}';
+do $$
+begin
+  assert scan_attendance(current_setting('test.code'), 'phone-of-teacher-one')->>'result' = 'not_student', 'a teacher scanned as a student';
+  assert (select count(*) from attendance_scans) = 1, 'teacher does not see exactly their class''s scans';
+  assert close_attendance_session(current_setting('test.sid')::uuid) = 1, 'ending the class did not write down exactly one absent';
+  assert (select status from attendance where student_id = '00000000-0000-0000-0000-0000000000c3' and day = cairo_today() and group_id = '00000000-0000-0000-0000-0000000000d1') = 'absent', 'who did not scan is not absent';
+end $$;
+
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}';
+do $$
+begin
+  assert scan_attendance(current_setting('test.code'), 'phone-of-student-three')->>'result' = 'closed', 'a scan was taken after the class ended';
+end $$;
+
+-- opened again (ended by mistake): a student written absent who scans now is no longer absent
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}';
+do $$
+begin
+  assert open_attendance_session('00000000-0000-0000-0000-0000000000d1', 15) = current_setting('test.sid')::uuid, 'reopening made a new class';
+end $$;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}';
+do $$
+begin
+  assert scan_attendance(current_setting('test.code'), 'phone-of-student-three')->>'result' = 'ok', 'a reopened class refused a scan';
+  assert (select status from attendance where day = cairo_today() and group_id = '00000000-0000-0000-0000-0000000000d1') = 'present', 'a scan after reopening left the student absent';
+end $$;
+
+-- a teacher's class taken back with its day's attendance
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}';
+do $$
+declare n int;
+begin
+  delete from attendance_sessions where id = current_setting('test.sid')::uuid;
+  get diagnostics n = row_count;
+  assert n = 1, 'teacher could not take back their class';
+  delete from attendance where group_id = '00000000-0000-0000-0000-0000000000d1' and day = cairo_today();
+end $$;
+
 -- ---------- admin ----------
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}';
 do $$
@@ -536,7 +666,7 @@ set local request.jwt.claims = '{"role":"anon"}';
 do $$
 declare t text; n int;
 begin
-  foreach t in array array['profiles', 'groups', 'assignments', 'attendance', 'enrollments', 'special_fees', 'submissions', 'grades', 'payments', 'notices', 'student_stats'] loop
+  foreach t in array array['profiles', 'groups', 'assignments', 'attendance', 'attendance_sessions', 'attendance_scans', 'enrollments', 'special_fees', 'submissions', 'grades', 'payments', 'notices', 'student_stats'] loop
     begin
       execute format('select count(*) from %I', t) into n;
       assert n = 0, 'signed-out visitor reads ' || t;

@@ -5,14 +5,36 @@ A tutoring-centre platform in Egyptian Arabic. Three kinds of account, each sign
 | Account | Sees and does |
 |---|---|
 | **Manager** (مدير المنصة) | Everything: teachers and their permissions, groups, students, attendance, grading, subscriptions, reports to parents, notices |
-| **Teacher** (مدرس) | Only their own groups. Attendance, grading, adding students and seeing payments only if the manager ticked that permission |
-| **Student** (طالب) | Photographs a homework solution, one photo per page (up to 10), and sends it; can add a forgotten page until the teacher has reviewed it. Sees their own attendance and the centre's notices. **Never** sees right/wrong counts or the teacher's notes |
+| **Teacher** (مدرس) | Only their own groups. Attendance (by hand or by QR code), grading, adding students and seeing payments only if the manager ticked that permission. Downloads a homework's grades (PDF or Excel) and its students' solutions (PDF) |
+| **Student** (طالب) | Photographs a homework solution, one photo per page (up to 10), and sends it; can add a forgotten page until the teacher has reviewed it. Scans the class's QR code to record their attendance. Sees their own attendance and the centre's notices. **Never** sees right/wrong counts or the teacher's notes |
 
 How the centre is modelled:
 
 - A **student can be in several groups** (one per subject or teacher) with one account. Each group has its monthly fee and is paid for separately; a student who pays something else (a discount, a sibling) gets a special fee for that group.
 - A **teacher sees only their own side** of a shared student: the homework, solutions, grades and photos of their own groups.
 - **Nothing recorded is lost by tidying up**: a student who leaves a group keeps their history there, and last year's group is archived, not deleted. Only things made by mistake (an empty group, an account with no payments) can be deleted.
+
+### Attendance by QR code
+
+At the start of a class the teacher presses **افتح كود الحضور** on the attendance page and shows the code on a projector, a laptop, or their phone held up. Each student opens the app, goes to **سجّل حضورك**, and points the camera at it: they are written down present with the time, or late after the number of minutes the teacher chose. **إنهاء الحصة** stops the code and writes down absent whoever has nothing recorded. The teacher can still change anyone by hand afterwards.
+
+A photo of the code is no use to someone who is not in the room:
+
+- The code on the screen **changes every 5 seconds**, and the database accepts one for only about 15 seconds. A photo sent on WhatsApp has expired by the time it arrives.
+- It is signed with a secret that only that class's teacher and the manager can read, so it cannot be made up. It means nothing to a phone's own camera app; only the app's scanner, signed in as a student of that group, can use it, and the scanner takes the live camera only, never a saved picture.
+- **One phone marks one student per class.** A student in the room cannot sign out, sign in as an absent friend, and scan again from the same phone.
+- The teacher's screen counts the scans live, to compare with the heads in the room.
+
+What it cannot stop: a friend in the room on a live video call with someone outside, who scans the screen off the call within seconds using their own account on their own phone. The teacher's count against the room is the check for that.
+
+### Grades and solutions as files
+
+Each homework's page has **تحميل الدرجات والحلول**:
+
+- **Grades as PDF**: every student of the group by name, with right, wrong, unclear and blank answers, the percentage, and whether each one is graded, waiting, or never sent. Ready to print. **Excel** gives the same as a spreadsheet.
+- **Solutions as one PDF**: a first page saying whose solution starts on which page, then every photo, each page labelled with the student's name, the homework and the page number. It is meant for printing, or for giving to an AI tool to read and grade. It can hold all solutions or only those not graded yet. A single student's solution can also be downloaded from its grading page.
+
+The files are made on the phone or computer itself (no server cost), then saved, or shared straight to WhatsApp or another app where the phone offers it.
 
 These rules are enforced by the database (PostgreSQL row-level security), not just by hiding things on screen. `supabase/tests/rls.sql` proves them.
 
@@ -86,6 +108,8 @@ A database change:
 - `app/actions/` — every save, by area (`people`, `groups`, `daily`, `money`, `auth`). Each one checks who is calling before it writes; `shared.ts` has the helpers that use the service key.
 - `app/(app)/*/page.tsx` — the screens. `app/(app)/layout.tsx` is the header and tabs, and the "database is behind" notice.
 - `components/UploadForm.tsx` — the student's camera: shrinks each page's photo on the phone, then uploads them. `PageViewer.tsx` — the teacher turning the pages. `BulkAdd.tsx` — pasting a class list. `LoginForm.tsx` — signing in from the browser.
+- QR attendance: `QrScreen.tsx` (the teacher's changing code and who has scanned), `Scanner.tsx` (the student's camera), `app/actions/qr.ts`. The database checks every scan (`scan_attendance` in `supabase/migrations/20261201000000_qr_attendance.sql`).
+- Files to download: `Downloads.tsx` (the buttons), `lib/sheets.ts` (pages drawn by the browser, which writes Arabic correctly), `lib/pdf.ts` (puts the pages and photos in a PDF, with no library).
 - `lib/` — the signed-in person (`me.ts`), database clients (`supabase.ts`) and generated types, reading lists past the 1000-row limit (`data.ts`), dates in Cairo time and figures (`util.ts`), phone numbers as people type them (`phone.ts`), reading a pasted class list (`roster.ts`).
 - Totals (attendance, averages, who sent, last class) are counted by database views at the end of the last migration, not in the screens.
 - `tests/` — unit tests for the pure helpers. `scripts/walk.mjs` — the browser walkthrough.

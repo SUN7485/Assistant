@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { can, need } from '@/lib/me'
 import { grade } from '@/app/actions/daily'
+import { SolutionDownload } from '@/components/Downloads'
 import { Marks } from '@/components/Marks'
 import { PageViewer } from '@/components/PageViewer'
 import { Submit } from '@/components/Submit'
@@ -26,7 +27,10 @@ export default async function GradeOne({ params }: { params: Promise<{ id: strin
     <>
       <Link className="link back" href={x.status === 'new' ? '/grading' : '/grading?tab=reviewed'}>→ رجوع لقائمة الحلول</Link>
       <div className="grade">
-        <PageViewer key={x.id} pages={pages} name={x.student.full_name} />
+        <div className="stack">
+          <PageViewer key={x.id} pages={pages} name={x.student.full_name} />
+          <SolutionDownload key={'dl' + x.id} name={x.student.full_name} homework={`${x.assignment.title} · ${x.assignment.group.name}`} sent={fTime(x.created_at)} urls={pages} />
+        </div>
         <form action={grade} className="panel form" key={x.id}>
           <input type="hidden" name="id" value={x.id} />
           {/* which pages were on screen: if the student sends new ones before this is saved, the grade is refused */}

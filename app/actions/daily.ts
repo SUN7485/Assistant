@@ -31,6 +31,8 @@ export async function deleteAttendanceDay(fd: FormData) {
   if (!isDay(day)) back(path, 'اليوم مش صحيح', true)
   const { error } = await sb.from('attendance').delete().eq('group_id', gid).eq('day', day)
   if (error) back(path, 'الحصة متمسحتش: ' + error.message, true)
+  // and its code, with who scanned it, so the day can be taken again from the start
+  await sb.from('attendance_sessions').delete().eq('group_id', gid).eq('day', day)
   back(path, 'اتمسح حضور اليوم ده')
 }
 

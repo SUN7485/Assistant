@@ -2,11 +2,12 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { can, need, isStaff } from '@/lib/me'
 import { deleteAssignment, saveAssignment } from '@/app/actions/groups'
+import { HomeworkDownloads, type GradeRow } from '@/components/Downloads'
 import { Score } from '@/components/Score'
 import { Submit } from '@/components/Submit'
 import { all } from '@/lib/data'
 import { pagesLabel } from '@/lib/pages'
-import { byName, dayOf, fDay, fTime, isId, nStudents, wa } from '@/lib/util'
+import { byName, dayOf, fDay, fTime, isId, nStudents, pct, wa } from '@/lib/util'
 
 /** One homework: who sent their solution, who has not yet, and a nudge for each of those. */
 export default async function Homework({ params }: { params: Promise<{ id: string }> }) {
@@ -23,6 +24,13 @@ export default async function Homework({ params }: { params: Promise<{ id: strin
   const sub = new Map(subs.map((s) => [s.student_id, s]))
   const sent = students.filter((s) => sub.has(s.id)), missing = students.filter((s) => !sub.has(s.id))
   const grading = can(me, 'grade')
+  // Everyone in the group, by name, for the grade sheet: graded, waiting to be graded, or not sent.
+  const rows: GradeRow[] = students.map((s) => {
+    const x = sub.get(s.id)
+    if (!x) return { name: s.full_name, status: 'missing' }
+    const g = x.grades
+    return { name: s.full_name, status: g ? 'graded' : 'waiting', sent: fTime(x.created_at), g: g ? { ...g, pct: pct(g.correct, g.wrong) } : undefined }
+  })
 
   return (
     <>
@@ -82,6 +90,8 @@ export default async function Homework({ params }: { params: Promise<{ id: strin
           <p className="muted">لسه محدش بعت. الطالب بيصوّر حله ويبعته من موبايله.</p>
         )}
       </section>
+
+      <HomeworkDownloads id={w.id} title={w.title} group={w.group.name} questions={w.questions} made={fDay(dayOf(w.created_at))} rows={rows} />
 
       <details className="panel add">
         <summary>تعديل الواجب</summary>

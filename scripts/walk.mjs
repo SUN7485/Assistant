@@ -4,6 +4,9 @@
 //   npm run test:walk
 import { createRequire } from 'node:module'
 import { deflateSync } from 'node:zlib'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 const { chromium } = createRequire(import.meta.url)('playwright') // global install works too (NODE_PATH)
 
 const BASE = process.env.BASE ?? 'http://localhost:3000'
@@ -11,7 +14,9 @@ const SHOTS = process.env.SHOTS // folder for screenshots, optional
 const problems = []
 const check = (ok, what) => { if (!ok) problems.push(what); console.log((ok ? 'ok   ' : 'FAIL ') + what) }
 
-const browser = await chromium.launch()
+// A UTF-8 locale, so downloaded files keep their Arabic names (a browser without one saves them as "download")
+const env = { ...process.env, LANG: 'C.UTF-8' }
+const browser = await chromium.launch({ env })
 const ctx = await browser.newContext({ viewport: { width: 400, height: 860 } })
 const page = await ctx.newPage()
 page.on('pageerror', (e) => problems.push('page error: ' + e.message))
@@ -48,6 +53,16 @@ function png(w, h) {
 const photo = (w) => ({ name: `page-${w}.png`, mimeType: 'image/png', buffer: png(w, 400) })
 const widths = (sel) => page.locator(sel).evaluateAll((imgs) => Promise.all(imgs.map((i) => i.decode().then(() => i.naturalWidth, () => 0))))
 const logout = async () => { await page.click('button:has-text("خروج")'); await page.waitForURL('**/login') }
+// A file the page makes (a PDF, a spreadsheet): ask for it, wait until it is ready, then save it the way a person would.
+async function download(button, name) {
+  await page.click(button)
+  await page.waitForSelector('#download-ready a', { timeout: 60000 })
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('#download-ready a')])
+  const bytes = readFileSync(await file.path())
+  if (SHOTS) writeFileSync(`${SHOTS}/${name}`, bytes)
+  return { name: file.suggestedFilename(), bytes, text: bytes.toString('latin1') }
+}
+const pdfPages = (f) => (f.text.match(/\/Type \/Page /g) ?? []).length
 
 // ---------- first run ----------
 await go('/home')
@@ -166,7 +181,7 @@ await logout()
 // ---------- student sends a photo ----------
 await login('٠١٢٢٢٢٢٢٢٢١', 'stud11', '/upload')
 const tabs = await page.locator('.tab').allTextContents()
-check(tabs.length === 2, 'student sees only two tabs: ' + tabs.join(' | '))
+check(tabs.length === 3 && tabs.includes('سجّل حضورك'), 'student sees three tabs, scanning attendance among them: ' + tabs.join(' | '))
 check(await has(page.locator('#notices', { hasText: 'حصة السبت اتأجلت' })), 'student sees the centre\'s notice')
 const options = await page.locator('#assignment option').allTextContents()
 check(options.length === 2 && options.some((o) => o.includes('مجموعة السبت')) && options.some((o) => o.includes('فيزياء الأحد')), 'student in two groups sees both homeworks, each with its group')
@@ -256,6 +271,8 @@ check(await page.locator('#viewer-count', { hasText: 'صفحة 2 من 3' }).wait
 await page.click('.viewer .thumb >> nth=2')
 check(await page.locator('#viewer-count', { hasText: 'صفحة 3 من 3' }).waitFor({ timeout: 5000 }).then(() => true, () => false), 'teacher can jump to a page')
 await shot('teacher-pages'); await wide('grading one')
+const one = await download('button:has-text("تحميل الحل PDF")', 'solution.pdf')
+check(one.text.startsWith('%PDF-') && pdfPages(one) === 3 && one.name === 'حل طالب أول - تمارين التفاضل · مجموعة السبت.pdf', `one student's solution downloads as a PDF of its 3 pages (${pdfPages(one)}, ${one.name})`)
 await page.fill('#correct', '15')
 check((await page.inputValue('#wrong')) === '5', 'typing the right answers fills in the wrong ones')
 await page.fill('#wrong', '9')
@@ -281,6 +298,61 @@ await page.click('summary:has-text("تعديل الواجب")'); await page.fill
 await page.click('details:has(#w-title) button:has-text("حفظ")'); await page.waitForURL('**/homework/**?**')
 check(await seen('اتصحح على 20'), 'homework cannot shrink below a grade already given')
 await shot('homework'); await wide('homework')
+// the assistant takes the grades and the solutions away as files
+const sheet = await download('#downloads button:has-text("PDF")', 'grades.pdf')
+check(sheet.text.startsWith('%PDF-') && pdfPages(sheet) === 1 && sheet.name.startsWith('درجات تمارين التفاضل'), 'the grades download as a one-page PDF named for the homework')
+const csv = await download('#downloads button:has-text("Excel")', 'grades.csv')
+const rowsCsv = csv.bytes.toString('utf8').split('\r\n')
+check(rowsCsv[0].startsWith('\ufeffالطالب,الحالة,صح,غلط') && rowsCsv.some((r) => r.startsWith('طالب أول,اتصحح,15,5,0,0,75,')) && rowsCsv.some((r) => r.startsWith('طالب تاني,مبعتش,')),
+  'the grades download for Excel, by name, with who has not sent')
+const sols = await download('#downloads button:has-text("كل الحلول PDF")', 'solutions.pdf')
+check(pdfPages(sols) === 4, `all solutions download as one PDF: a list of who is on which page, then each page (${pdfPages(sols)} pages)`)
+check((await page.locator('#downloads button:has-text("اللي لسه متصححتش (0)")').isDisabled()), 'nothing waiting to be graded, nothing to download')
+
+// ---------- attendance by QR code ----------
+await go('/attendance')
+await page.selectOption('#qr-late', '10')
+await page.click('button:has-text("افتح كود الحضور")'); await page.waitForURL('**/attendance/qr/**')
+const qrUrl = page.url()
+check(await has('svg.qr') && await has(page.locator('text=بعد 10 دقيقة')), 'teacher opened a QR code for the class')
+await shot('qr-teacher'); await wide('QR screen')
+const codes = new Set()
+for (let i = 0; i < 3; i++) { codes.add(await page.locator('svg.qr path').getAttribute('d')); await page.waitForTimeout(2600) }
+check(codes.size >= 2, 'the code on the screen changes every few seconds')
+// Another phone in the room: student two, whose camera is pointed at the teacher's screen.
+const cam = join(mkdtempSync(join(tmpdir(), 'walk-cam-')), 'screen.mjpeg')
+// the whole white card, as a camera would see the screen: the code needs the space around it to be found
+const film = async () => writeFileSync(cam, await page.locator('.qrcard').screenshot({ type: 'jpeg', quality: 95 }))
+await film()
+const phone = await chromium.launch({ env, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${cam}`] })
+const sctx = await phone.newContext({ viewport: { width: 400, height: 860 }, permissions: ['camera'] })
+const student = await sctx.newPage()
+student.on('pageerror', (e) => problems.push('student page error: ' + e.message))
+await student.goto(BASE + '/login')
+await student.fill('#phone', '01222222222'); await student.fill('#password', 'stud11'); await student.click('button:has-text("دخول")')
+await student.waitForURL('**/upload')
+await student.goto(BASE + '/scan')
+let said = ''
+for (let i = 0; i < 3 && !said.includes('اتسجل حضورك'); i++) {
+  await film() // what the screen shows now: a code is good for about 15 seconds
+  await student.click(i ? 'button:has-text("امسح تاني")' : 'button:has-text("افتح الكاميرا")')
+  said = await student.locator('#scan-result').textContent({ timeout: 30000 }).catch(() => '')
+}
+check(said.includes('اتسجل حضورك') && said.includes('حاضر') && said.includes('مجموعة السبت'), 'student scanned the code on the teacher\'s screen with the app\'s camera: ' + said)
+if (SHOTS) await student.screenshot({ path: `${SHOTS}/qr-student.png`, fullPage: true })
+await student.click('a:has-text("حضوري")'); await student.waitForURL('**/my-attendance')
+// their one class so far: the manager had written them absent; the scan made it present
+check(await student.locator('.list .chip.ok', { hasText: 'حاضر' }).waitFor({ timeout: 10000 }).then(() => true, () => false) && !(await student.locator('.list .chip.bad').count()),
+  'the scan shows in the student\'s attendance: absent, as the manager first wrote, became present')
+await phone.close()
+check(await page.locator('#qr-count', { hasText: '1' }).waitFor({ timeout: 10000 }).then(() => true, () => false)
+  && await has(page.locator('#qr-scanned li', { hasText: 'طالب تاني' })), 'teacher\'s screen shows who scanned, without reloading')
+await page.click('summary:has-text("إنهاء الحصة")'); await page.click('button:has-text("أيوه، أنهي الحصة")'); await page.waitForURL(qrUrl + '?**')
+check(await seen('الحصة خلصت') && await has('.qrdone') && !(await page.locator('svg.qr').count()), 'teacher ended the class and the code is gone')
+await page.click('a:has-text("شوف الحضور وعدّله")'); await page.waitForURL('**/attendance?**')
+const rowTwo = page.locator('li', { hasText: 'طالب تاني' })
+check(await has(rowTwo.locator('text=مسح الكود')) && await rowTwo.locator('label.present input').isChecked(), 'the class shows who scanned and when, absent changed to present')
+await shot('qr-attendance'); await wide('attendance after QR')
 await go('/payments')
 check(!page.url().includes('/payments'), 'teacher without the payments permission is turned away')
 await go('/teachers')

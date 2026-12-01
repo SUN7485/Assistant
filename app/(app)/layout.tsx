@@ -26,6 +26,7 @@ function items(me: Me, newWork: number) {
     ]
   return [
     { href: '/upload', label: 'ارفع الحل' },
+    { href: '/scan', label: 'سجّل حضورك' },
     { href: '/my-attendance', label: 'حضوري' },
   ]
 }
