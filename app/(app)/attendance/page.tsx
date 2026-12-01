@@ -22,8 +22,8 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
     sb.from('attendance_sessions').select('id, closed_at, opened_at').eq('group_id', g.id).eq('day', day).maybeSingle(),
   ])
   // Who scanned the class's code, and when
-  const scans = qr ? await all((a, b) => sb.from('attendance_scans').select('student_id, scanned_at', { count: 'exact' }).eq('session_id', qr.id).order('student_id').range(a, b)) : []
-  const scannedAt = new Map(scans.map((x) => [x.student_id, x.scanned_at]))
+  const scans = qr ? await all((a, b) => sb.from('attendance_scans').select('student_id, scanned_at, new_device', { count: 'exact' }).eq('session_id', qr.id).order('student_id').range(a, b)) : []
+  const scannedAt = new Map(scans.map((x) => [x.student_id, x]))
   const students = roster.map((r) => r.student).sort(byName)
   const was = new Map(taken.map((r) => [r.student_id, r.status]))
   const days = [...new Set((past ?? []).map((r) => r.day))].slice(0, 6)
@@ -51,7 +51,7 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
           {days.map((x) => <Link key={x} className={'chipbtn' + (x === day ? ' on' : '')} href={`/attendance?g=${g.id}&d=${x}`}>{fDay(x)}</Link>)}
         </div>
       )}
-      {day === today() && (
+      {(day === today() || qr) && (
         <section className="panel qrpanel">
           {!qr ? (
             <form action={openQr} className="row">
@@ -74,7 +74,9 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
                   {qr.closed_at ? ` · اتقفل ${fTime(qr.closed_at)}` : ' · لسه مفتوح'}
                 </p>
               </div>
-              <Link className={'btn sm' + (qr.closed_at ? ' ghost2' : '')} href={`/attendance/qr/${qr.id}`}>{qr.closed_at ? 'تفاصيل الكود' : 'ارجع لشاشة الكود'}</Link>
+              <Link className={'btn sm' + (qr.closed_at ? ' ghost2' : '')} href={`/attendance/qr/${qr.id}`}>
+                {qr.closed_at ? 'تفاصيل الكود' : day === today() ? 'ارجع لشاشة الكود' : 'أنهي الحصة دي'}
+              </Link>
             </div>
           )}
         </section>
@@ -82,10 +84,13 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
       <form action={saveAttendance} className="panel" key={g.id + day}>
         <input type="hidden" name="group" value={g.id} />
         <input type="hidden" name="day" value={day} />
+        {qr && <input type="hidden" name="qr" value="1" />}
         <div className="row">
           <h2>{fDay(day)}</h2>
           <span className="muted small">
-            {taken.length ? 'الحصة دي متسجلة، وأي تعديل هيتحفظ عليها.' : qr ? 'اللي مسحوا الكود متسجلين، والباقي متعلّم غايب.' : 'الكل متعلّم حاضر. غيّر الغايب والمتأخر بس.'}
+            {qr
+              ? 'اللي مسحوا الكود متسجلين. اللي هتغيّره بس هو اللي هيتحفظ.'
+              : taken.length ? 'الحصة دي متسجلة، وأي تعديل هيتحفظ عليها.' : 'الكل متعلّم حاضر. غيّر الغايب والمتأخر بس.'}
           </span>
         </div>
         {students.length ? (
@@ -94,8 +99,15 @@ export default async function Attendance({ searchParams }: { searchParams: Promi
               <li key={s.id}>
                 <div>
                   <b>{s.full_name}</b>
-                  {scannedAt.has(s.id) && <div className="muted small">مسح الكود {fTime(scannedAt.get(s.id)!)}</div>}
+                  {scannedAt.has(s.id) && (
+                    <div className="muted small">
+                      مسح الكود {fTime(scannedAt.get(s.id)!.scanned_at)}
+                      {scannedAt.get(s.id)!.new_device && <span className="chip warn" title="الطالب ده مسح قبل كده من موبايل تاني">موبايل جديد</span>}
+                    </div>
+                  )}
                 </div>
+                {/* what was shown: with a code open, only what the teacher changes is saved, so a student who scans meanwhile is not overwritten */}
+                <input type="hidden" name={'o_' + s.id} value={was.get(s.id) ?? unset} />
                 <div className="seg" role="radiogroup" aria-label={s.full_name}>
                   {CHOICES.map(([v, label]) => (
                     <label className={'segb ' + v} key={v}>

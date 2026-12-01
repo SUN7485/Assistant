@@ -13,13 +13,19 @@ export async function saveAttendance(fd: FormData) {
   const path = `/attendance?g=${gid}&d=${day}`
   const { sb, me } = await staffOnly((me) => can(me, 'attendance'), path)
   if (!isDay(day) || day > today()) back(path, 'اختار يوم صحيح ومش في المستقبل', true)
-  const rows = [...fd.entries()]
+  const all = [...fd.entries()]
     .filter(([k, v]) => k.startsWith('s_') && ['present', 'late', 'absent'].includes(String(v)))
     .map(([k, v]) => ({ group_id: gid, student_id: k.slice(2), day, status: String(v), recorded_by: me.id }))
-  if (!rows.length) back(path, 'مفيش طلاب في المجموعة دي', true)
+  if (!all.length) back(path, 'مفيش طلاب في المجموعة دي', true)
+  // With a code open for the class the form is a snapshot, and students go on scanning after it was opened:
+  // only what the teacher changed is written, so nobody who scanned meanwhile is written down absent.
+  const qr = str(fd, 'qr') === '1'
+  const rows = qr ? all.filter((r) => r.status !== str(fd, 'o_' + r.student_id)) : all
+  if (!rows.length) back(path, 'مفيش تغيير يتحفظ')
   const { error } = await sb.from('attendance').upsert(rows, { onConflict: 'group_id,student_id,day' })
   if (error) back(path, 'الحضور متحفظش: ' + error.message, true)
   const absent = rows.filter((r) => r.status === 'absent').length
+  if (qr) back(path, rows.length === 1 ? 'اتحفظ التعديل' : `اتحفظ تعديل ${rows.length} طلاب`)
   back(path, absent ? `اتحفظ الحضور — ${absent} غايب` : 'اتحفظ الحضور — الكل حضر')
 }
 
@@ -29,10 +35,11 @@ export async function deleteAttendanceDay(fd: FormData) {
   const path = `/attendance?g=${gid}&d=${day}`
   const { sb } = await staffOnly((me) => can(me, 'attendance'), path)
   if (!isDay(day)) back(path, 'اليوم مش صحيح', true)
+  // its code first, with who scanned it (so no scan lands in between), then the day's attendance
+  const { error: e1 } = await sb.from('attendance_sessions').delete().eq('group_id', gid).eq('day', day)
+  if (e1) back(path, 'الحصة متمسحتش: ' + e1.message, true)
   const { error } = await sb.from('attendance').delete().eq('group_id', gid).eq('day', day)
   if (error) back(path, 'الحصة متمسحتش: ' + error.message, true)
-  // and its code, with who scanned it, so the day can be taken again from the start
-  await sb.from('attendance_sessions').delete().eq('group_id', gid).eq('day', day)
   back(path, 'اتمسح حضور اليوم ده')
 }
 

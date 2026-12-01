@@ -1,6 +1,6 @@
 'use server'
 
-import { getMe, isStaff } from '@/lib/me'
+import { can, getMe } from '@/lib/me'
 import { all } from '@/lib/data'
 import { byName, fTime, isId } from '@/lib/util'
 
@@ -8,11 +8,12 @@ export type SolutionLinks = { name: string; sent: string; reviewed: boolean; url
 
 /**
  * Every solution sent for a homework, with short-lived links to its pages, for the browser to put in a PDF.
- * Read as the signed-in person: a teacher gets their own groups' only, as on the screens.
+ * Read as the signed-in person: a teacher gets their own groups' only, as on the screens, and only with the grading permission.
  */
 export async function solutionLinks(assignmentId: string, which: 'all' | 'new'): Promise<SolutionLinks[] | null> {
   const { sb, me } = await getMe()
-  if (!isStaff(me) || !isId(assignmentId)) return null
+  // the photos are the graders' to see, as on the grading screens
+  if (!can(me, 'grade') || !isId(assignmentId)) return null
   const subs = await all((a, b) => {
     let q = sb.from('submissions').select('status, created_at, photo_paths, student:profiles(full_name)', { count: 'exact' }).eq('assignment_id', assignmentId)
     if (which === 'new') q = q.eq('status', 'new')

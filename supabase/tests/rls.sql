@@ -490,7 +490,8 @@ do $$
 declare sid uuid;
 begin
   sid := open_attendance_session('00000000-0000-0000-0000-0000000000d1', 15);
-  assert open_attendance_session('00000000-0000-0000-0000-0000000000d1', 15) = sid, 'opening the class again made a second one';
+  assert open_attendance_session('00000000-0000-0000-0000-0000000000d1', 45) = sid, 'opening the class again made a second one';
+  assert (select late_after from attendance_sessions where id = sid) = 15, 'opening a class already open changed it';
   assert (select count(*) from attendance_sessions) = 1, 'teacher does not see exactly their own class';
   perform set_config('test.sid', sid::text, true);
   begin
@@ -533,7 +534,13 @@ begin
   perform set_config('test.old', 'A1.' || current_setting('test.sid') || '.' || (step - 5) || '.' ||
     left(encode(extensions.hmac(current_setting('test.sid') || '.' || (step - 5), (select secret from attendance_sessions where id = current_setting('test.sid')::uuid), 'sha256'), 'hex'), 20), true);
   perform set_config('test.forged', 'A1.' || current_setting('test.sid') || '.' || step || '.' || repeat('0', 20), true);
+  -- and one from 15 seconds ago: a fast forward of the code's text
+  perform set_config('test.old3', 'A1.' || current_setting('test.sid') || '.' || (step - 3) || '.' ||
+    left(encode(extensions.hmac(current_setting('test.sid') || '.' || (step - 3), (select secret from attendance_sessions where id = current_setting('test.sid')::uuid), 'sha256'), 'hex'), 20), true);
 end $$;
+-- student three has scanned before, from another phone (in another class)
+insert into attendance_scans (session_id, student_id, device) values
+  ('00000000-0000-0000-0000-000000000d3a', '00000000-0000-0000-0000-0000000000c3', 'old-phone-of-student-three');
 set local role authenticated;
 
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c1","role":"authenticated"}';
@@ -543,6 +550,7 @@ begin
   assert (select count(*) from attendance_sessions) = 0, 'student reads a class and its secret';
   assert scan_attendance(current_setting('test.forged'), 'phone-of-student-one')->>'result' = 'bad', 'a made-up code was taken';
   assert scan_attendance(current_setting('test.old'), 'phone-of-student-one')->>'result' = 'expired', 'an old photo of the code was taken';
+  assert scan_attendance(current_setting('test.old3'), 'phone-of-student-one')->>'result' = 'expired', 'a code 15 seconds old was taken';
   assert scan_attendance('A1.nonsense', 'phone-of-student-one')->>'result' = 'bad', 'a broken code was taken';
   assert scan_attendance(current_setting('test.code3'), 'phone-of-student-one')->>'result' = 'not_in_group', 'student scanned into another group''s class';
   r := scan_attendance(current_setting('test.code'), 'phone-of-student-one');
@@ -550,6 +558,7 @@ begin
   assert (select status from attendance where student_id = auth.uid() and day = cairo_today()) = 'present', 'the scan wrote no attendance';
   assert scan_attendance(current_setting('test.code'), 'phone-of-student-one')->>'result' = 'already', 'a second scan was not seen as one';
   assert (select count(*) from attendance_scans) = 1, 'student does not read exactly their own scan';
+  assert (select not new_device from attendance_scans), 'a first scan ever was called a new phone';
   begin
     insert into attendance_scans (session_id, student_id, device) values (current_setting('test.sid')::uuid, auth.uid(), 'phone-of-student-one-b');
     raise exception 'FAIL: student wrote a scan without the code';
@@ -593,13 +602,16 @@ end $$;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000b1","role":"authenticated"}';
 do $$
 begin
-  assert open_attendance_session('00000000-0000-0000-0000-0000000000d1', 15) = current_setting('test.sid')::uuid, 'reopening made a new class';
+  assert open_attendance_session('00000000-0000-0000-0000-0000000000d1', 30) = current_setting('test.sid')::uuid, 'reopening made a new class';
+  assert (select late_after = 30 and closed_at is null and opened_at = now() from attendance_sessions where id = current_setting('test.sid')::uuid),
+    'reopening an ended class did not start it again with the new late time';
 end $$;
 set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-0000000000c3","role":"authenticated"}';
 do $$
 begin
   assert scan_attendance(current_setting('test.code'), 'phone-of-student-three')->>'result' = 'ok', 'a reopened class refused a scan';
   assert (select status from attendance where day = cairo_today() and group_id = '00000000-0000-0000-0000-0000000000d1') = 'present', 'a scan after reopening left the student absent';
+  assert (select new_device from attendance_scans where session_id = current_setting('test.sid')::uuid), 'a scan from a phone this student never used was not flagged';
 end $$;
 
 -- a teacher's class taken back with its day's attendance

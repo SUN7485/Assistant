@@ -4,7 +4,7 @@ import { scanAttendance, type Scan } from '@/app/actions/qr'
 
 type Detector = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> }
 declare global {
-  interface Window { BarcodeDetector?: new (o: { formats: string[] }) => Detector }
+  interface Window { BarcodeDetector?: { new (o: { formats: string[] }): Detector; getSupportedFormats?: () => Promise<string[]> } }
 }
 
 /**
@@ -30,9 +30,12 @@ export function Scanner() {
     setResult(null)
     setHint('')
     setState('starting')
+    const id = run.current
+    let got: MediaStream
     try {
-      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
     } catch (e) {
+      if (run.current !== id) return // the page was left meanwhile
       setState('done')
       const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
       setResult({
@@ -45,8 +48,11 @@ export function Scanner() {
       })
       return
     }
-    const v = video.current!
-    v.srcObject = stream.current
+    const v = video.current
+    // left the page (or cancelled) while the phone asked about the camera: let the camera go at once
+    if (run.current !== id || !v) return got.getTracks().forEach((t) => t.stop())
+    stream.current = got
+    v.srcObject = got
     await v.play().catch(() => {})
     setState('looking')
     look(v, run.current)
@@ -54,7 +60,9 @@ export function Scanner() {
 
   // Read frames until a code of ours turns up, then send it once.
   async function look(v: HTMLVideoElement, id: number) {
-    const native = window.BarcodeDetector ? new window.BarcodeDetector({ formats: ['qr_code'] }) : null
+    // some Androids have the detector but not for QR codes: then jsQR reads the frames
+    const B = window.BarcodeDetector
+    const native = B && (await B.getSupportedFormats?.().catch((): string[] => []))?.includes('qr_code') ? new B({ formats: ['qr_code'] }) : null
     const jsQR = native ? null : (await import('jsqr')).default
     const canvas = document.createElement('canvas')
     const g = canvas.getContext('2d', { willReadFrequently: true })!

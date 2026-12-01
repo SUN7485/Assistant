@@ -73,3 +73,10 @@ describe('toCsv', () => {
     expect(toCsv([['الطالب', 'صح'], ['أحمد, "الصغير"', 7], ['سطر\nتاني', 0]])).toBe('﻿الطالب,صح\r\n"أحمد, ""الصغير""",7\r\n"سطر\nتاني",0\r\n')
   })
 })
+
+describe('toCsv and formulas', () => {
+  it('keeps a cell that looks like a formula as text, and numbers as numbers', async () => {
+    const { toCsv } = await import('../lib/sheets')
+    expect(toCsv([['=HYPERLINK("x")', -3], ['+20', '@a']])).toBe('﻿"\'=HYPERLINK(""x"")",-3\r\n\'+20,\'@a\r\n')
+  })
+})

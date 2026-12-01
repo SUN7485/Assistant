@@ -353,6 +353,13 @@ await page.click('a:has-text("شوف الحضور وعدّله")'); await page.w
 const rowTwo = page.locator('li', { hasText: 'طالب تاني' })
 check(await has(rowTwo.locator('text=مسح الكود')) && await rowTwo.locator('label.present input').isChecked(), 'the class shows who scanned and when, absent changed to present')
 await shot('qr-attendance'); await wide('attendance after QR')
+// with a code for the class, saving writes only what the teacher changed: a scan is never overwritten by the form
+await page.click('button:has-text("حفظ الحضور")'); await page.waitForURL('**/attendance?**')
+check(await seen('مفيش تغيير'), 'saving the class untouched writes nothing over the scans')
+await page.locator('li', { hasText: 'طالب أول' }).locator('label.late').click()
+await page.click('button:has-text("حفظ الحضور")'); await page.waitForURL('**/attendance?**')
+check(await seen('اتحفظ التعديل') && await page.locator('li', { hasText: 'طالب أول' }).locator('label.late input').isChecked()
+  && await page.locator('li', { hasText: 'طالب تاني' }).locator('label.present input').isChecked(), 'one change saved alone; the student who scanned is left as they were')
 await go('/payments')
 check(!page.url().includes('/payments'), 'teacher without the payments permission is turned away')
 await go('/teachers')

@@ -65,14 +65,14 @@ isOneToOne: false
                   ]
                 },"attendance_scans": {
                   Row: {
-                    "device": string,"scanned_at": string,"session_id": string,"student_id": string
+                    "device": string,"new_device": boolean,"scanned_at": string,"session_id": string,"student_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "device": string,"scanned_at"?: string,"session_id": string,"student_id": string
+                    "device": string,"new_device"?: boolean,"scanned_at"?: string,"session_id": string,"student_id": string
                   }
                   Update: {
-                    "device"?: string,"scanned_at"?: string,"session_id"?: string,"student_id"?: string
+                    "device"?: string,"new_device"?: boolean,"scanned_at"?: string,"session_id"?: string,"student_id"?: string
                   }
                   Relationships: [
                     {

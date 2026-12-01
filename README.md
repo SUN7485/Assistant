@@ -20,12 +20,13 @@ At the start of a class the teacher presses **افتح كود الحضور** on 
 
 A photo of the code is no use to someone who is not in the room:
 
-- The code on the screen **changes every 5 seconds**, and the database accepts one for only about 15 seconds. A photo sent on WhatsApp has expired by the time it arrives.
+- The code on the screen **changes every 5 seconds**, and the database accepts one for only 10 to 15 seconds. A photo sent on WhatsApp has expired by the time it arrives.
 - It is signed with a secret that only that class's teacher and the manager can read, so it cannot be made up. It means nothing to a phone's own camera app; only the app's scanner, signed in as a student of that group, can use it, and the scanner takes the live camera only, never a saved picture.
-- **One phone marks one student per class.** A student in the room cannot sign out, sign in as an absent friend, and scan again from the same phone.
+- **One phone marks one student per class.** A student in the room who signs out, signs in as an absent friend and scans again from the same browser is refused.
+- **A scan from a phone new to that student is flagged** ("موبايل جديد") on the teacher's screen and the attendance page: the student has scanned before, but never from this phone. That is what a friend signing in on someone else's phone, or in a private browser tab, looks like.
 - The teacher's screen counts the scans live, to compare with the heads in the room.
 
-What it cannot stop: a friend in the room on a live video call with someone outside, who scans the screen off the call within seconds using their own account on their own phone. The teacher's count against the room is the check for that.
+What it cannot stop, because software alone cannot: someone in the room passing the code on within seconds (a live video call, or its text sent straight away) to an absent student who scans it from their own phone; or a student in the room using a private browser tab, which the one-phone rule does not see (the "new phone" flag does). The phone's id is a cookie, so the flag is a sign to look at, not a refusal. The teacher's count against the room, and a look at whoever is flagged, are the checks for these.
 
 ### Grades and solutions as files
 

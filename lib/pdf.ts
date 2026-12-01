@@ -38,6 +38,18 @@ export const textString = (s: string) =>
 
 /** The PDF file, as bytes. Throws if an image is not a JPEG it can place. */
 export function makePdf(pages: PdfPage[], title = ''): Uint8Array {
+  const parts = pdfParts(pages, title)
+  const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0))
+  let at = 0
+  for (const p of parts) { out.set(p, at); at += p.length }
+  return out
+}
+
+/**
+ * The PDF file in pieces, in order. A File or Blob is made straight from them, so the photos are not
+ * copied once more into one big array first (a class's worth of photos is a lot for a phone).
+ */
+export function pdfParts(pages: PdfPage[], title = ''): Uint8Array[] {
   const chunks: Uint8Array[] = []
   const offsets: number[] = [] // byte offset of each object, by object number - 1
   let length = 0
@@ -90,10 +102,7 @@ export function makePdf(pages: PdfPage[], title = ''): Uint8Array {
   put(`xref\n0 ${next}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`)
   put(`trailer\n<< /Size ${next} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`)
 
-  const out = new Uint8Array(length)
-  let at = 0
-  for (const c of chunks) { out.set(c, at); at += c.length }
-  return out
+  return chunks
 }
 
 /** Where an image of w×h goes to fill a box as far as it can without being cut or stretched, centred. */

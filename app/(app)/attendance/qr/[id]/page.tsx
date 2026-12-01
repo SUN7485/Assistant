@@ -25,7 +25,7 @@ export default async function QrClass({ params }: { params: Promise<{ id: string
           <div className="muted">{s.group.name} · {fDay(s.day)} · بعد {s.late_after} دقيقة من الفتح بيتسجل متأخر</div>
         </div>
       </div>
-      <QrScreen key={id + (s.closed_at ? '-closed' : '')} sid={id} secret={s.secret} group={s.group.name} first={live} />
+      <QrScreen key={s.id + (s.closed_at ? '-closed' : '')} sid={s.id} secret={s.secret} group={s.group.name} first={live} />
       {s.closed_at ? (
         <div className="actions sep">
           <Link className="btn sm" href={back}>شوف الحضور وعدّله</Link>

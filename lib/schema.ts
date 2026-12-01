@@ -4,7 +4,7 @@ import type { Db } from './supabase'
  * The database version this code needs. Each file in supabase/migrations that changes what the app
  * relies on raises schema_version() in the database; raise this with it.
  */
-export const SCHEMA = 6
+export const SCHEMA = 7
 
 let okUntil = 0
 

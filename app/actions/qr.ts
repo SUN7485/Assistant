@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { can, getMe } from '@/lib/me'
 import { all } from '@/lib/data'
-import { back, byName, int, isId, str } from '@/lib/util'
+import { back, byName, int, isId, str, today } from '@/lib/util'
 import { staffOnly } from './shared'
 
 // ---------- the teacher's screen ----------
@@ -35,7 +35,8 @@ export async function closeQr(fd: FormData) {
 export type Live = {
   now: number // the server's clock, so the screen's code follows it rather than the device's
   closed: boolean
-  scanned: { id: string; name: string; at: string; status: string }[]
+  stale: boolean // still open, but its day is over (or it opened 4 hours ago): nobody can scan it, it only needs ending
+  scanned: { id: string; name: string; at: string; status: string; newDevice: boolean }[]
   missing: { id: string; name: string; status: string | null }[] // did not scan; status is what is recorded for them, if anything
 }
 
@@ -43,11 +44,11 @@ export type Live = {
 export async function liveQr(sid: string): Promise<Live | null> {
   const { sb, me } = await getMe()
   if (!can(me, 'attendance') || !isId(sid)) return null
-  const { data: s } = await sb.from('attendance_sessions').select('group_id, day, closed_at').eq('id', sid).maybeSingle()
+  const { data: s } = await sb.from('attendance_sessions').select('group_id, day, opened_at, closed_at').eq('id', sid).maybeSingle()
   if (!s) return null
   const [roster, scans, marks] = await Promise.all([
     all((a, b) => sb.from('enrollments').select('student:profiles(id, full_name)', { count: 'exact' }).eq('group_id', s.group_id).order('student_id').range(a, b)),
-    all((a, b) => sb.from('attendance_scans').select('student_id, scanned_at', { count: 'exact' }).eq('session_id', sid).order('student_id').range(a, b)),
+    all((a, b) => sb.from('attendance_scans').select('student_id, scanned_at, new_device', { count: 'exact' }).eq('session_id', sid).order('student_id').range(a, b)),
     all((a, b) => sb.from('attendance').select('student_id, status', { count: 'exact' }).eq('group_id', s.group_id).eq('day', s.day).order('student_id').range(a, b)),
   ])
   const name = new Map(roster.map((r) => [r.student.id, r.student.full_name]))
@@ -56,8 +57,9 @@ export async function liveQr(sid: string): Promise<Live | null> {
   return {
     now: Date.now(),
     closed: !!s.closed_at,
+    stale: !s.closed_at && (s.day !== today() || Date.now() > new Date(s.opened_at).getTime() + 4 * 3600_000),
     scanned: scans
-      .map((x) => ({ id: x.student_id, name: name.get(x.student_id) ?? 'طالب خرج من المجموعة', at: x.scanned_at, status: status.get(x.student_id) ?? 'present' }))
+      .map((x) => ({ id: x.student_id, name: name.get(x.student_id) ?? 'طالب خرج من المجموعة', at: x.scanned_at, status: status.get(x.student_id) ?? 'present', newDevice: x.new_device }))
       .sort((a, b) => b.at.localeCompare(a.at)),
     missing: roster.map((r) => ({ id: r.student.id, name: r.student.full_name, status: status.get(r.student.id) ?? null })).filter((x) => !at.has(x.id)).sort((a, b) => byName({ full_name: a.name }, { full_name: b.name })),
   }

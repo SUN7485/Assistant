@@ -61,7 +61,7 @@ export type GradeRow = {
 const STATUS: Record<GradeRow['status'], [string, Tone]> = { graded: ['اتصحح', 'ok'], waiting: ['مستني تصحيح', 'warn'], missing: ['مبعتش', 'bad'] }
 
 /** On a homework's page: its grades by name (PDF or Excel), and its students' solutions in one PDF. */
-export function HomeworkDownloads(p: { id: string; title: string; group: string; questions: number; made: string; rows: GradeRow[] }) {
+export function HomeworkDownloads(p: { id: string; title: string; group: string; questions: number; made: string; rows: GradeRow[]; photos: boolean }) {
   const { make, busy, view } = useFile()
   const graded = p.rows.filter((r) => r.g)
   const sent = p.rows.filter((r) => r.status !== 'missing').length
@@ -132,7 +132,7 @@ export function HomeworkDownloads(p: { id: string; title: string; group: string;
   return (
     <section className="panel" id="downloads">
       <div>
-        <h2>تحميل الدرجات والحلول</h2>
+        <h2>{p.photos ? 'تحميل الدرجات والحلول' : 'تحميل الدرجات'}</h2>
         <p className="muted small">الدرجات بالأسماء جاهزة للطباعة أو للإكسل. والحلول في ملف PDF واحد، كل صفحة مكتوب عليها اسم الطالب، تقدر تطبعه أو تديه لأي برنامج ذكاء اصطناعي يقرأه ويصححه.</p>
       </div>
       <div className="dl">
@@ -145,7 +145,7 @@ export function HomeworkDownloads(p: { id: string; title: string; group: string;
           <button type="button" className="btn sm ghost2" disabled={busy} onClick={gradesCsv}>Excel</button>
         </div>
       </div>
-      <div className="dl">
+      {p.photos && <div className="dl">
         <div>
           <b>حلول الطلاب (صور)</b>
           <span className="muted small">{sent ? `${sent} حل بعتوه` : 'لسه محدش بعت حل'}</span>
@@ -154,7 +154,7 @@ export function HomeworkDownloads(p: { id: string; title: string; group: string;
           <button type="button" className="btn sm" disabled={busy || !sent} onClick={() => solutionsPdf('all')}>كل الحلول PDF</button>
           <button type="button" className="btn sm ghost2" disabled={busy || !nNew} onClick={() => solutionsPdf('new')}>اللي لسه متصححتش ({nNew})</button>
         </div>
-      </div>
+      </div>}
       {view}
     </section>
   )

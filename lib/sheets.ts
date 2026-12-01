@@ -2,7 +2,7 @@
 // Pages are drawn on a canvas by the browser, which writes Arabic right; lib/pdf.ts puts them in a PDF.
 // Browser only, except toCsv.
 
-import { A4, fit, jpegInfo, makePdf, type PdfPage } from './pdf'
+import { A4, fit, jpegInfo, pdfParts, type PdfPage } from './pdf'
 
 const K = 2.5 // canvas pixels per point: about 180 dots per inch, sharp enough to print and to read on a phone
 const M = 36 // page margin, in points
@@ -180,12 +180,13 @@ export async function solutionPages(list: Solution[], homework: string, progress
 
 /** The finished file, ready to save or share. */
 export const pdfFile = (pages: PdfPage[], name: string, title: string) =>
-  new File([makePdf(pages, title) as BlobPart], name + '.pdf', { type: 'application/pdf' })
+  new File(pdfParts(pages, title) as BlobPart[], name + '.pdf', { type: 'application/pdf' })
 
 /** A spreadsheet Excel opens with Arabic intact: comma-separated, with the byte-order mark Excel looks for. */
 export function toCsv(rows: (string | number)[][]) {
   const cell = (v: string | number) => {
-    const s = String(v)
+    // text starting like a formula is kept as text, so a cell can never run as one in Excel
+    const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : String(v)
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'

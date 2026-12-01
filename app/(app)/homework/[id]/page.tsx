@@ -91,7 +91,7 @@ export default async function Homework({ params }: { params: Promise<{ id: strin
         )}
       </section>
 
-      <HomeworkDownloads id={w.id} title={w.title} group={w.group.name} questions={w.questions} made={fDay(dayOf(w.created_at))} rows={rows} />
+      <HomeworkDownloads id={w.id} title={w.title} group={w.group.name} questions={w.questions} made={fDay(dayOf(w.created_at))} rows={rows} photos={grading} />
 
       <details className="panel add">
         <summary>تعديل الواجب</summary>

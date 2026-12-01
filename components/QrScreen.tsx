@@ -52,7 +52,7 @@ export function QrScreen({ sid, secret, group, first }: { sid: string; secret: s
 
   // A new code every STEP seconds, while the class is open.
   useEffect(() => {
-    if (live.closed) return
+    if (live.closed || live.stale) return
     let key: CryptoKey | null = null, shown = -1, stop = false
     const tick = async () => {
       if (stop) return
@@ -70,7 +70,7 @@ export function QrScreen({ sid, secret, group, first }: { sid: string; secret: s
     tick()
     const t = setInterval(tick, 250)
     return () => { stop = true; clearInterval(t) }
-  }, [live.closed, secret, sid])
+  }, [live.closed, live.stale, secret, sid])
 
   // Who has scanned, every few seconds, and the server's clock again with it.
   useEffect(() => {
@@ -80,7 +80,8 @@ export function QrScreen({ sid, secret, group, first }: { sid: string; secret: s
       const sent = Date.now()
       try {
         const next = await liveQr(sid)
-        if (stop || !next) return
+        if (stop) return
+        if (!next) return router.refresh() // the class was taken back (its day deleted): the page says so
         offset.current = next.now - (sent + Date.now()) / 2
         setLive(next)
         if (next.closed) router.refresh()
@@ -93,14 +94,15 @@ export function QrScreen({ sid, secret, group, first }: { sid: string; secret: s
 
   // Keep the screen on while it is being scanned (phones and laptops that allow it).
   useEffect(() => {
-    if (live.closed || !('wakeLock' in navigator)) return
-    let lock: WakeLockSentinel | null = null
-    const take = () => navigator.wakeLock.request('screen').then((l) => { lock = l }, () => {})
+    if (live.closed || live.stale || !('wakeLock' in navigator)) return
+    let lock: WakeLockSentinel | null = null, done = false
+    // a lock granted after leaving is let go at once
+    const take = () => navigator.wakeLock.request('screen').then((l) => { if (done) l.release().catch(() => {}); else lock = l }, () => {})
     take()
     const again = () => document.visibilityState === 'visible' && take()
     document.addEventListener('visibilitychange', again)
-    return () => { document.removeEventListener('visibilitychange', again); lock?.release().catch(() => {}) }
-  }, [live.closed])
+    return () => { done = true; document.removeEventListener('visibilitychange', again); lock?.release().catch(() => {}) }
+  }, [live.closed, live.stale])
 
   const total = live.scanned.length + live.missing.length
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {})
@@ -112,6 +114,12 @@ export function QrScreen({ sid, secret, group, first }: { sid: string; secret: s
           <span className="mark big">✓</span>
           <h2>الحصة خلصت</h2>
           <p className="muted">مسح الكود {live.scanned.length} من {total}. اللي ممسحش ومكانش متسجل له حاجة اتكتب غياب، وتقدر تعدّل أي حد من صفحة الحضور.</p>
+        </div>
+      ) : live.stale ? (
+        <div className="panel qrdone">
+          <span className="mark big">!</span>
+          <h2>الكود ده خلص</h2>
+          <p className="muted">الحصة دي لسه متقفلتش، والكود مبقاش ينفع يتمسح. أنهي الحصة من تحت عشان اللي ممسحش يتسجل غياب.</p>
         </div>
       ) : (
         <div className="qrcard">
@@ -127,15 +135,16 @@ export function QrScreen({ sid, secret, group, first }: { sid: string; secret: s
       <div className="panel qrlist">
         <div className="row">
           <h2>سجّلوا <span id="qr-count">{live.scanned.length}</span> من {total}</h2>
-          {!live.closed && <button type="button" className="btn sm ghost2" onClick={full}>ملء الشاشة</button>}
+          {!live.closed && !live.stale && <button type="button" className="btn sm ghost2" onClick={full}>ملء الشاشة</button>}
         </div>
-        <p className="muted small">قارن العدد ده بالموجودين في القاعة.</p>
+        <p className="muted small">قارن العدد ده بالموجودين في القاعة. «موبايل جديد» يعني الطالب ده مسح قبل كده من موبايل تاني: اتأكد إنه موجود.</p>
         {live.scanned.length ? (
           <ul className="list" id="qr-scanned">
             {live.scanned.map((s) => (
               <li key={s.id}>
                 <b>{s.name}</b>
                 <span className="actions">
+                  {s.newDevice && <span className="chip warn" title="الطالب ده مسح قبل كده من موبايل تاني">موبايل جديد</span>}
                   <span className="muted small">{time(s.at)}</span>
                   <span className={'chip ' + (s.status === 'late' ? 'warn' : 'ok')}>{s.status === 'late' ? 'متأخر' : 'حاضر'}</span>
                 </span>
