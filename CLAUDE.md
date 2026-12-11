@@ -15,6 +15,6 @@
 
 **Right now (1 Dec 2026).** Last change: fixes to QR attendance and downloads after an independent review, pushed to main and waiting on the Vercel production build. Whether that build went live was not recorded.
 
-**His rules.** His 12 standing rules (approved 11 Dec 2026) live in his claude.ai memory, in /preferences.md. They apply here; this brief does not repeat them.
+**His rules.** His standing rules (17 as of 12 Dec 2026) live in his claude.ai memory, in /preferences.md. They apply here; this brief does not repeat them.
 
 **Keep this current.** Any session that changes a fact here updates this brief in both copies: his claude.ai memory and the top of the repo's CLAUDE.md.
